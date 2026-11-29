@@ -179,7 +179,7 @@ async function main() {
   const DB = (await r.json()).record || {};
   const addedWk = ensureWeekly(DB, today);
   if (addedWk.length && process.env.DRY !== '1') {
-    const w = await fetch('https://api.jsonbin.io/v3/b/' + BIN, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Master-Key': process.env.JSONBIN_KEY }, body: JSON.stringify(DB) });
+    const w = await fetch('https://api.jsonbin.io/v3/b/' + BIN, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Master-Key': process.env.JSONBIN_KEY }, body: JSON.stringify(Object.assign(DB, { _rev: Date.now() })) });
     if (!w.ok) throw new Error('JSONBin PUT HTTP ' + w.status);
     console.log('weekly items added:', addedWk.join(' | '));
   }
