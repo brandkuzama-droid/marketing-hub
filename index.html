@@ -211,7 +211,7 @@ async function syncMeta(auto,forced){
 }
 
 /* ---------- views ---------- */
-function filtered(list){return curSubs().length&&subFilter!=='all'?list.filter(x=>x.sub===subFilter||x.sub===ALLBR):list}
+function filtered(list){return curSubs().length&&subFilter!=='all'?list.filter(x=>x.sub===subFilter||x.sub===ALLBR||(subGroups()[x.sub]||[]).includes(subFilter)):list}
 function subBar(){
   if(!curSubs().length)return '';
   return `<div class="tabs" style="margin-bottom:12px">${['all',...curSubs()].map(s=>`<div class="tab ${subFilter===s?'on':''}" data-sub="${esc(s)}" style="padding:6px 14px;font-size:12.5px">${s==='all'?'الكل':esc(s)}</div>`).join('')}</div>`
@@ -316,8 +316,10 @@ function resView(){
 function openModal(html){$('modalBox').innerHTML=html;$('modal').classList.remove('hidden')}
 function closeModal(){$('modal').classList.add('hidden')}
 const ALLBR='كل الفروع';
+const SUBGROUPS={'3ymngwvgfb':{'كل فروع الرياض':['فرع وواجهة روشن','فرع النفل']}};
+function subGroups(){return SUBGROUPS[brand]||{}}
 function isBranches(a){return a.length>1&&a.every(x=>String(x).startsWith('فرع'))}
-function subField(v){return curSubs().length?`<div class="field"><label>الفرع / المطعم الفرعي</label><select id="f_sub"><option value="">-- اختر --</option>${isBranches(curSubs())?`<option ${v===ALLBR?'selected':''}>${ALLBR}</option>`:''}${curSubs().map(s=>`<option ${v===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>`:''}
+function subField(v){return curSubs().length?`<div class="field"><label>الفرع / المطعم الفرعي</label><select id="f_sub"><option value="">-- اختر --</option>${isBranches(curSubs())?`<option ${v===ALLBR?'selected':''}>${ALLBR}</option>`:''}${Object.keys(subGroups()).map(g=>`<option ${v===g?'selected':''}>${g}</option>`).join('')}${curSubs().map(s=>`<option ${v===s?'selected':''}>${esc(s)}</option>`).join('')}</select></div>`:''}
 function planForm(p,d){p=p||{};if(d&&!p.due)p.due=d;
   openModal(`<h2>${p.id?'تعديل':'إضافة'} بند خطة</h2><form id="mf"><div class="field"><label>البند</label><input id="f_title" required value="${esc(p.title||'')}"></div>${subField(p.sub)}
   <div class="row"><div class="field"><label>بداية التنفيذ</label><input type="date" id="f_due" value="${esc(p.due||'')}"></div><div class="field"><label>نهاية التنفيذ</label><input type="date" id="f_end" value="${esc(p.end||'')}"></div></div><div class="row"><div class="field"><label>بداية التحضير</label><input type="date" id="f_prep" value="${esc(p.prep||'')}"></div><div class="field"><label>الحالة</label><select id="f_status"><option value="todo" ${p.status==='todo'?'selected':''}>مخطط</option><option value="wip" ${p.status==='wip'?'selected':''}>جاري</option><option value="done" ${p.status==='done'?'selected':''}>مكتمل</option></select></div></div>
