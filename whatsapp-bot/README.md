@@ -24,10 +24,11 @@
    - زر Quick reply: `اعرض الملخص`
 6. **مفتاح Claude API** من console.anthropic.com.
 7. **Cloudflare** ← Workers ← Create ← الصق `worker.js` ← Deploy ← أضف الأسرار (Secrets):
-   `WA_TOKEN`, `WA_PHONE_ID`, `WA_APP_SECRET`, `WA_VERIFY_TOKEN` (كلمة تختارها), `WA_ALLOWED` (رقمك بصيغة 9665XXXXXXXX)، `JSONBIN_KEY`, `ANTHROPIC_KEY`.
+   `WA_TOKEN`, `WA_PHONE_ID`, `WA_WABA_ID`, `WA_APP_SECRET`, `WA_VERIFY_TOKEN` (كلمة تختارها), `WA_ALLOWED` (رقمك بصيغة 9665XXXXXXXX)، `JSONBIN_KEY`, `ANTHROPIC_KEY`.
 8. **Meta App ← WhatsApp ← Configuration ← Webhook**: الرابط = رابط الـ Worker، و Verify token = نفس `WA_VERIFY_TOKEN` ← Verify ← اشترك في حقل `messages`.
 9. **GitHub ← Settings ← Secrets ← Actions**: أضف `WA_TOKEN`, `WA_PHONE_ID`, `WA_TO` (رقمك)، `WA_TEMPLATE` = `marketing_digest`.
-10. جرّب: أرسل "وش عندي اليوم" للرقم.
+10. افتح `<رابط الـ Worker>/setup?key=<WA_VERIFY_TOKEN>` مرة وحدة عشان يشترك التطبيق في حساب الواتساب.
+11. جرّب: أرسل "وش عندي اليوم" للرقم.
 
 ## أمثلة رسائل
 - `شاهان حملة جوجل ماب تبدأ الأحد وتخلص آخر الشهر`
