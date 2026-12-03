@@ -41,6 +41,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:8px;borde
 #banner{display:none;padding:10px 14px;border-radius:10px;margin-bottom:12px;font-size:13px;background:#fdeceb;color:var(--red)}
 @media(max-width:640px){.row{grid-template-columns:1fr}}
 @media print{body>*:not(#report){display:none!important}#report{position:static!important;overflow:visible!important}.noprint{display:none!important}body{background:#fff}tr{break-inside:avoid}}
+.uidlg{position:fixed;inset:0;background:rgba(1,41,61,.55);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px}.uidlg-box{background:#fff;border-radius:var(--r);padding:22px;width:100%;max-width:420px;box-shadow:0 10px 40px rgba(0,0,0,.25)}.uidlg-msg{margin-bottom:14px;line-height:1.7;white-space:pre-wrap}.uidlg-in{margin-bottom:14px}.uidlg-btns{display:flex;gap:8px}
 </style>
 </head>
 <body>
@@ -95,10 +96,21 @@ function allPlans(B){B=B||bd(brand);return [...B.plans,...(DB.sharedPlans||[])]}
 function bd(id){DB.brands[id]=DB.brands[id]||{plans:[],campaigns:[]};DB.brands[id].plans=DB.brands[id].plans||[];DB.brands[id].campaigns=DB.brands[id].campaigns||[];DB.brands[id].posts=DB.brands[id].posts||[];return DB.brands[id]}
 
 /* ---------- storage ---------- */
-function masterKey(){let k=localStorage.getItem(KEY_STORE)||'';if(!k){k=(prompt('أول مرة من هذا الجهاز: ألصق مفتاح JSONBin (Master Key)')||'').trim();if(k)localStorage.setItem(KEY_STORE,k)}return k}
+/* ---------- in-page dialogs (بدل prompt/confirm/alert حتى تشتغل في كل المتصفحات) ---------- */
+function uiDialog(msg,{input=false,def='',cancel=true}={}){return new Promise(res=>{
+  const o=document.createElement('div');o.className='uidlg';
+  o.innerHTML='<div class="uidlg-box"><div class="uidlg-msg"></div>'+(input?'<input class="uidlg-in" type="text" autocomplete="off">':'')+'<div class="uidlg-btns"><button class="p uidlg-ok">موافق</button>'+(cancel?'<button class="uidlg-no">إلغاء</button>':'')+'</div></div>';
+  o.querySelector('.uidlg-msg').textContent=msg;const inp=o.querySelector('.uidlg-in');if(inp)inp.value=def;
+  const done=v=>{o.remove();res(v)};
+  o.querySelector('.uidlg-ok').onclick=()=>done(input?inp.value:true);
+  const no=o.querySelector('.uidlg-no');if(no)no.onclick=()=>done(input?null:false);
+  o.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();done(input?inp.value:true)}else if(e.key==='Escape'&&cancel)done(input?null:false)});
+  document.body.appendChild(o);(inp||o.querySelector('.uidlg-ok')).focus()})}
+const askText=(m,d)=>uiDialog(m,{input:true,def:d||''}),askConfirm=m=>uiDialog(m),uiAlert=m=>uiDialog(String(m),{cancel:false});
+async function masterKey(){let k=localStorage.getItem(KEY_STORE)||'';if(!k){k=((await askText('أول مرة من هذا الجهاز: ألصق مفتاح JSONBin (Master Key)'))||'').trim();if(k)localStorage.setItem(KEY_STORE,k)}return k}
 function banner(m){const b=$('banner');b.textContent=m||'';b.style.display=m?'block':'none'}
 async function load(){
-  const k=masterKey();if(!k){banner('لازم تدخل مفتاح الحفظ لعرض البيانات.');return}
+  const k=await masterKey();if(!k){banner('لازم تدخل مفتاح الحفظ لعرض البيانات.');return}
   try{const r=await fetch(BIN_URL+'/latest',{cache:'no-store',headers:{'X-Master-Key':k}});
     if(r.status==401||r.status==403){localStorage.removeItem(KEY_STORE);throw new Error('مفتاح غير صحيح')}
     if(!r.ok)throw new Error('HTTP '+r.status);
@@ -108,14 +120,14 @@ async function load(){
 let mineOnly=false;
 function logEv(t){DB.log=DB.log||[];DB.log.unshift({ts:Date.now(),u:me?me.name:'',t});DB.log=DB.log.slice(0,200)}
 async function save(){
-  if(!loaded){alert('تعذر تحميل البيانات، لن يتم الحفظ. حدّث الصفحة.');return false}
-  const k=masterKey();if(!k)return false;
+  if(!loaded){uiAlert('تعذر تحميل البيانات، لن يتم الحفظ. حدّث الصفحة.');return false}
+  const k=await masterKey();if(!k)return false;
   try{const cr=await fetch(BIN_URL+'/latest',{cache:'no-store',headers:{'X-Master-Key':k}});
-    if(cr.ok){const cur=(await cr.json()).record||{};if((cur._rev||0)!==(DB._rev||0)){alert('تم تحديث البيانات من جهاز أو مستخدم آخر. حدّث الصفحة (إعادة تحميل) ثم أعد المحاولة حتى لا تضيع التعديلات.');return false}}
+    if(cr.ok){const cur=(await cr.json()).record||{};if((cur._rev||0)!==(DB._rev||0)){uiAlert('تم تحديث البيانات من جهاز أو مستخدم آخر. حدّث الصفحة (إعادة تحميل) ثم أعد المحاولة حتى لا تضيع التعديلات.');return false}}
     DB._rev=Date.now();
     const r=await fetch(BIN_URL,{method:'PUT',headers:{'Content-Type':'application/json','X-Master-Key':k},body:JSON.stringify(DB)});
     if(!r.ok)throw new Error('HTTP '+r.status);return true
-  }catch(e){localStorage.removeItem(KEY_STORE);alert('تعذر الحفظ: '+e.message);return false}
+  }catch(e){localStorage.removeItem(KEY_STORE);uiAlert('تعذر الحفظ: '+e.message);return false}
 }
 
 /* ---------- auth ---------- */
@@ -153,7 +165,7 @@ function syncable(){return brand==='karazah'||TT_RULES.some(r=>r.brand===brand)}
 let viewMonth='';
 function byMonth(list){if(!viewMonth)return list;const [y,m]=viewMonth.split('-').map(Number),ms=viewMonth+'-01',me=viewMonth+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');return list.filter(c=>{const st=c.start||c.date||'',en=c.end||c.date||'';return st&&st<=me&&en>=ms})}
 function syncBox(){const sy=syncable();return `<div class="card item" style="align-items:center"><div><div class="t">📅 ${sy?'الشهر + الربط التلقائي (Meta / تيك توك)':'الشهر'}</div><div class="m">${esc(syncMsg||(viewMonth?'عرض حملات '+viewMonth+' فقط':'عرض كل الأشهر'))}</div></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="month" id="syncMonth" value="${viewMonth||syncMonthVal}" style="width:auto"><button class="s" data-act="allMonths">كل الأشهر</button><button class="s" data-act="printPlan">🖨️ تقرير الشهر</button>${sy?`<button class="p" data-act="syncMonth" ${syncing?'disabled':''}>🔄 سحب الشهر</button><button class="s" data-act="winKey">المفتاح</button>`:''}</div></div>`}
-function windsorKey(force){let k=localStorage.getItem(WKEY)||'';if(!k||force){k=(prompt('ألصق مفتاح Windsor API (من حسابك في Windsor.ai)',force?k:'')||'').trim();if(k)localStorage.setItem(WKEY,k)}return k}
+async function windsorKey(force){let k=localStorage.getItem(WKEY)||'';if(!k||force){k=((await askText('ألصق مفتاح Windsor API (من حسابك في Windsor.ai)',force?k:''))||'').trim();if(k)localStorage.setItem(WKEY,k)}return k}
 function ttMatch(name){const n=String(name||'').toLowerCase();for(const r of TT_RULES){if(r.kw.some(w=>n.includes(w.toLowerCase())))return r}return null}
 function rangeChunks(range){
   const pd=n=>String(n).padStart(2,'0'),ymd=d=>d.getFullYear()+'-'+pd(d.getMonth()+1)+'-'+pd(d.getDate());
@@ -186,7 +198,7 @@ const BUD={};
 function upsert(B,o,basic){if(BUD[o.id]&&!o.budget)o.budget=BUD[o.id];const i=B.campaigns.findIndex(c=>c.id===o.id);if(basic){delete o.results;delete o.revenue}if(i>-1)B.campaigns[i]={...B.campaigns[i],...o};else B.campaigns.push(o)}
 async function syncMeta(auto,forced){
   if(syncing||!syncable())return;
-  const k=auto?localStorage.getItem(WKEY):windsorKey();if(!k)return;
+  const k=auto?localStorage.getItem(WKEY):await windsorKey();if(!k)return;
   const sel=$('syncRange'),range=forced||(sel?sel.value:syncRange);syncRange=range;
   syncing=true;syncMsg='جاري سحب الحملات...';render();
   const notes=[];let total=0;
@@ -348,7 +360,7 @@ function userForm(u){u=u||{};
   <div class="field"><label>البراندات المسؤول عنها</label>${BRANDS.map(b=>`<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" class="f_b" value="${b.id}" ${(u.brands||[]).includes(b.id)?'checked':''}>${esc(b.label)}<input type="number" step="any" min="0" class="f_bud" data-b="${b.id}" placeholder="ميزانية شهرية" style="margin-inline-start:auto;width:130px" value="${(u.budgets||{})[b.id]||''}"></label>`).join('')}</div>
   <div style="display:flex;gap:8px"><button class="p">حفظ</button><button type="button" data-act="users">رجوع</button></div></form>`);
   $('mf').onsubmit=async e=>{e.preventDefault();const o={id:u.id||uid(),name:$('f_name').value.trim(),email:$('f_email').value.trim().toLowerCase(),password:$('f_pass').value,brands:[...document.querySelectorAll('.f_b:checked')].map(x=>x.value)};o.budgets={};document.querySelectorAll('.f_bud').forEach(x=>{const v=num(x.value);if(v>0&&o.brands.includes(x.dataset.b))o.budgets[x.dataset.b]=v});
-    if(DB.users.some(x=>x.email===o.email&&x.id!==o.id)){alert('الإيميل مستخدم');return}
+    if(DB.users.some(x=>x.email===o.email&&x.id!==o.id)){uiAlert('الإيميل مستخدم');return}
     const i=DB.users.findIndex(x=>x.id===o.id);i>-1?DB.users[i]=o:DB.users.push(o);if(await save())usersModal()}
 }
 
@@ -403,14 +415,14 @@ document.addEventListener('click',async e=>{
   if(t.dataset.sub){subFilter=t.dataset.sub;render();return}
   const a=t.dataset.act,id=t.dataset.id,B=bd(brand||'karazah');
   if(a==='close')closeModal();
-  else if(a==='addPlan')planForm();else if(a==='addPlanM')planForm(null,t.dataset.m);else if(a==='syncMeta')syncMeta(false);else if(a==='viewPost'){const p=(B.posts||[]).find(x=>x.id===id);if(p){const nm={x:'X (تويتر)',fb:'فيسبوك',ig:'إنستجرام',tt:'تيك توك'};openModal(`<h2>منشور Buffer</h2><div class="card"><div class="m">${esc(p.date)} · ${p.status==='sent'?'تم النشر':'مجدول'}</div><div style="margin:8px 0;white-space:pre-wrap">${esc(p.text)}</div><div class="m">القنوات: ${(p.channels||[]).map(c=>nm[c]||c).join('، ')}</div></div><button data-act="close">إغلاق</button>`)}}else if(a==='exportPlan')exportPlan();else if(a==='printPlan')monthReport();else if(a==='goBrand'){closeModal();if(id&&myBrands().some(b=>b.id===id)){tab='plan';pick(id)}}else if(a==='allMonths'){viewMonth='';render()}else if(a==='syncMonth'){const v=$('syncMonth').value;if(!v){alert('اختر الشهر أولًا');return}syncMonthVal=v;viewMonth=v;syncMeta(false,'m:'+v)}else if(a==='winKey')windsorKey(true);else if(a==='yr'){planYear+=+t.dataset.d;render()}else if(a==='openM'){planMonth=+t.dataset.m;render()}else if(a==='yearV'){planMonth=null;render()}else if(a==='mv'){planMonth+=+t.dataset.d;if(planMonth<0){planMonth=11;planYear--}if(planMonth>11){planMonth=0;planYear++}render()}else if(a==='editPlan')planForm(allPlans(B).find(x=>x.id===id));else if(a==='mine'){mineOnly=!mineOnly;render()}else if(a==='logV')logModal();
-  else if(a==='delPlan'){if(confirm('حذف البند؟')){logEv('حذف بند: '+((allPlans(B).find(x=>x.id===id)||{}).title||id)+' ('+brandLabel(brand)+')');B.plans=B.plans.filter(x=>x.id!==id);if(DB.sharedPlans)DB.sharedPlans=DB.sharedPlans.filter(x=>x.id!==id);if(await save()){closeModal();render()}}}
+  else if(a==='addPlan')planForm();else if(a==='addPlanM')planForm(null,t.dataset.m);else if(a==='syncMeta')syncMeta(false);else if(a==='viewPost'){const p=(B.posts||[]).find(x=>x.id===id);if(p){const nm={x:'X (تويتر)',fb:'فيسبوك',ig:'إنستجرام',tt:'تيك توك'};openModal(`<h2>منشور Buffer</h2><div class="card"><div class="m">${esc(p.date)} · ${p.status==='sent'?'تم النشر':'مجدول'}</div><div style="margin:8px 0;white-space:pre-wrap">${esc(p.text)}</div><div class="m">القنوات: ${(p.channels||[]).map(c=>nm[c]||c).join('، ')}</div></div><button data-act="close">إغلاق</button>`)}}else if(a==='exportPlan')exportPlan();else if(a==='printPlan')monthReport();else if(a==='goBrand'){closeModal();if(id&&myBrands().some(b=>b.id===id)){tab='plan';pick(id)}}else if(a==='allMonths'){viewMonth='';render()}else if(a==='syncMonth'){const v=$('syncMonth').value;if(!v){uiAlert('اختر الشهر أولًا');return}syncMonthVal=v;viewMonth=v;syncMeta(false,'m:'+v)}else if(a==='winKey')windsorKey(true);else if(a==='yr'){planYear+=+t.dataset.d;render()}else if(a==='openM'){planMonth=+t.dataset.m;render()}else if(a==='yearV'){planMonth=null;render()}else if(a==='mv'){planMonth+=+t.dataset.d;if(planMonth<0){planMonth=11;planYear--}if(planMonth>11){planMonth=0;planYear++}render()}else if(a==='editPlan')planForm(allPlans(B).find(x=>x.id===id));else if(a==='mine'){mineOnly=!mineOnly;render()}else if(a==='logV')logModal();
+  else if(a==='delPlan'){if(await askConfirm('حذف البند؟')){logEv('حذف بند: '+((allPlans(B).find(x=>x.id===id)||{}).title||id)+' ('+brandLabel(brand)+')');B.plans=B.plans.filter(x=>x.id!==id);if(DB.sharedPlans)DB.sharedPlans=DB.sharedPlans.filter(x=>x.id!==id);if(await save()){closeModal();render()}}}
   else if(a==='addCamp')campForm();else if(a==='editCamp')campForm(B.campaigns.find(x=>x.id===id));
-  else if(a==='delCamp'){if(confirm('حذف الحملة؟')){logEv('حذف حملة: '+((B.campaigns.find(x=>x.id===id)||{}).name||id)+' ('+brandLabel(brand)+')');B.campaigns=B.campaigns.filter(x=>x.id!==id);if(await save())render()}}
+  else if(a==='delCamp'){if(await askConfirm('حذف الحملة؟')){logEv('حذف حملة: '+((B.campaigns.find(x=>x.id===id)||{}).name||id)+' ('+brandLabel(brand)+')');B.campaigns=B.campaigns.filter(x=>x.id!==id);if(await save())render()}}
   else if(a==='brands')brandsModal();else if(a==='addBrand')brandForm();else if(a==='editBrand')brandForm(BRANDS.find(x=>x.id===id));
-  else if(a==='delBrand'){if(confirm('حذف البراند؟ بياناته تبقى محفوظة لكنها لن تظهر.')){DB.brandList=BRANDS.filter(x=>x.id!==id);BRANDS=DB.brandList;if(await save())brandsModal()}}
-  else if(a==='delReport'){const x=(DB.reportEmails||[])[+id];if(x&&confirm('حذف '+x.email+'؟')){DB.reportEmails.splice(+id,1);logEv('حذف إيميل من التقرير الأسبوعي: '+x.email);if(await save())reportsModal()}}else if(a==='users')usersModal();else if(a==='addUser')userForm();else if(a==='editUser')userForm(DB.users.find(x=>x.id===id));
-  else if(a==='delUser'){if(confirm('حذف الموظف؟')){DB.users=DB.users.filter(x=>x.id!==id);if(await save())usersModal()}}
+  else if(a==='delBrand'){if(await askConfirm('حذف البراند؟ بياناته تبقى محفوظة لكنها لن تظهر.')){DB.brandList=BRANDS.filter(x=>x.id!==id);BRANDS=DB.brandList;if(await save())brandsModal()}}
+  else if(a==='delReport'){const x=(DB.reportEmails||[])[+id];if(x&&await askConfirm('حذف '+x.email+'؟')){DB.reportEmails.splice(+id,1);logEv('حذف إيميل من التقرير الأسبوعي: '+x.email);if(await save())reportsModal()}}else if(a==='users')usersModal();else if(a==='addUser')userForm();else if(a==='editUser')userForm(DB.users.find(x=>x.id===id));
+  else if(a==='delUser'){if(await askConfirm('حذف الموظف؟')){DB.users=DB.users.filter(x=>x.id!==id);if(await save())usersModal()}}
 });
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='syncMonth'){viewMonth=e.target.value||'';if(viewMonth)syncMonthVal=viewMonth;render()}});
 function reportsModal(){
@@ -418,7 +430,7 @@ function reportsModal(){
   openModal(`<h2>📧 التقرير الأسبوعي</h2><div class="m" style="margin-bottom:10px">يصل كل أحد الساعة 6 صباحًا (توقيت الرياض) للإيميلات التالية: ملخص صرف الأسبوع الماضي لكل براند، المنشورات، البنود المكتملة والمتأخرة، وما هو قادم هذا الأسبوع.</div>
   ${L.length?L.map((x,i)=>`<div class="card item" style="padding:10px"><div><div class="t" style="font-size:13px">${esc(x.name||x.email)}</div><div class="m">${esc(x.email)} · ${(x.brands&&x.brands.length)?x.brands.map(brandLabel).join('، '):'كل البراندات'}</div></div><button class="s d" data-act="delReport" data-id="${i}">حذف</button></div>`).join(''):'<div class="empty">لا توجد إيميلات بعد.</div>'}
   <form id="mf" style="margin-top:10px"><div class="row"><div class="field"><label>الاسم (اختياري)</label><input id="f_rn"></div><div class="field"><label>الإيميل</label><input type="email" id="f_re" required></div></div><div class="field"><label>البراندات في التقرير (بدون اختيار = كلها)</label>${BRANDS.map(b=>`<label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" style="width:auto" class="f_rb" value="${b.id}">${esc(b.label)}</label>`).join('')}</div><div style="display:flex;gap:8px"><button class="p">+ إضافة</button><button type="button" data-act="close">إغلاق</button></div></form>`);
-  $('mf').onsubmit=async e=>{e.preventDefault();const em=$('f_re').value.trim().toLowerCase();DB.reportEmails=DB.reportEmails||[];if(DB.reportEmails.some(x=>x.email===em)){alert('الإيميل موجود');return}DB.reportEmails.push({name:$('f_rn').value.trim(),email:em,brands:[...document.querySelectorAll('.f_rb:checked')].map(x=>x.value)});logEv('إضافة إيميل للتقرير الأسبوعي: '+em);if(await save())reportsModal()}
+  $('mf').onsubmit=async e=>{e.preventDefault();const em=$('f_re').value.trim().toLowerCase();DB.reportEmails=DB.reportEmails||[];if(DB.reportEmails.some(x=>x.email===em)){uiAlert('الإيميل موجود');return}DB.reportEmails.push({name:$('f_rn').value.trim(),email:em,brands:[...document.querySelectorAll('.f_rb:checked')].map(x=>x.value)});logEv('إضافة إيميل للتقرير الأسبوعي: '+em);if(await save())reportsModal()}
 }
 $('reportsBtn').onclick=reportsModal;
 $('bellBtn').onclick=notifModal;$('usersBtn').onclick=usersModal;$('brandsBtn').onclick=brandsModal;
