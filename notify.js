@@ -223,6 +223,17 @@ async function main() {
     if (!dry) { await tr.sendMail({ from: '"منصة التسويق" <' + process.env.GMAIL_USER + '>', to: ADMIN.email, subject: 'نسخة احتياطية — منصة التسويق ' + today, text: 'مرفق نسخة من بيانات المنصة (JSON). احتفظ بها في مكان آمن.', attachments: [{ filename: 'marketing-hub-backup-' + today + '.json', content: JSON.stringify(DB) }] }); console.log('backup sent') }
     else console.log('backup dry');
   }
+  // واتساب: الملخص اليومي + تنبيه الميزانية + التقرير الأسبوعي (الأحد)
+  if (process.env.WA_TOKEN || dry) {
+    const wa = require('./notify-wa');
+    const isSun = new Date(today + 'T12:00:00Z').getUTCDay() === 0 || process.env.WEEKLY === '1';
+    const wk = isSun ? wa.weeklyText(DB, today, process.env.WINDSOR_KEY ? await adRange(addDays(today, -7), addDays(today, -1)) : null) : null;
+    const changed = await wa.sendWhatsApp(DB, [wa.budgetText(col), wa.digestText(col, stats, today), wk], dry);
+    if (changed) {
+      const w = await fetch('https://api.jsonbin.io/v3/b/' + BIN, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Master-Key': process.env.JSONBIN_KEY }, body: JSON.stringify(Object.assign(DB, { _rev: Date.now() })) });
+      if (!w.ok) console.error('JSONBin PUT (wa pending) HTTP ' + w.status);
+    }
+  }
   console.log('done', today, 'emails:', sent);
 }
 if (require.main === module) main().catch(e => { console.error(e); process.exit(1) });
