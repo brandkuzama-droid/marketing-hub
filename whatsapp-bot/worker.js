@@ -6,6 +6,7 @@
 // المتغيرات (Secrets) في Cloudflare:
 //   WA_TOKEN         توكن دائم من Meta (System User) بصلاحية whatsapp_business_messaging
 //   WA_PHONE_ID      Phone number ID للرقم الجديد
+//   WA_WABA_ID       معرّف حساب واتساب (WABA) اللي فيه الرقم
 //   WA_VERIFY_TOKEN  أي كلمة تختارها، تكتبها نفسها في إعداد الـ Webhook في Meta
 //   WA_APP_SECRET    App Secret لتطبيق Meta (للتحقق أن الطلب جاي من Meta فعلًا)
 //   WA_ALLOWED       الأرقام المسموح لها تكلم البوت، مفصولة بفواصل، بصيغة 9665XXXXXXXX
@@ -33,6 +34,14 @@ export default {
       // تحقق Meta من الـ Webhook
       if (url.searchParams.get('hub.mode') === 'subscribe' && url.searchParams.get('hub.verify_token') === env.WA_VERIFY_TOKEN)
         return new Response(url.searchParams.get('hub.challenge') || '', { status: 200 });
+      // إعداد لمرة وحدة: يشترك التطبيق في حساب الواتساب حتى توصله الرسائل
+      // افتح: <رابط الـ Worker>/setup?key=<WA_VERIFY_TOKEN>
+      if (url.pathname === '/setup' && env.WA_VERIFY_TOKEN && url.searchParams.get('key') === env.WA_VERIFY_TOKEN) {
+        const h = { Authorization: 'Bearer ' + env.WA_TOKEN };
+        const sub = await fetch(`https://graph.facebook.com/v21.0/${env.WA_WABA_ID}/subscribed_apps`, { method: 'POST', headers: h });
+        const ph = await fetch(`https://graph.facebook.com/v21.0/${env.WA_PHONE_ID}?fields=display_phone_number,verified_name,code_verification_status,platform_type,status`, { headers: h });
+        return new Response('subscribe: ' + sub.status + ' ' + (await sub.text()) + '\nphone: ' + ph.status + ' ' + (await ph.text()), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      }
       return new Response('ok');
     }
     if (req.method !== 'POST') return new Response('method', { status: 405 });
@@ -108,6 +117,15 @@ async function handleOne(m, from, env) {
     if (pend.length) { for (const t of pend) await sendText(env, from, t) }
     else await sendText(env, from, 'ما فيه ملخص معلّق الحين. أرسل "وش عندي اليوم" وأعطيك الوضع.');
     return;
+  }
+  // أي رسالة تفتح نافذة الـ 24 ساعة: نرسل الملخص المعلّق أول (مجاني)
+  const pend = DB.wa.pending[from] || [];
+  if (pend.length) {
+    delete DB.wa.pending[from];
+    await saveDB(env, DB);
+    for (const t of pend) await sendText(env, from, t);
+    // تحية بس؟ يكفي الملخص
+    if (!text.trim() || /^\s*(صباح|مساء|السلام|سلام|هلا|اهلا|أهلا|مرحبا|هاي|hi|hello|ملخص|الملخص)[\s\S]{0,25}$/i.test(text)) return;
   }
   if (!text.trim()) { await saveDB(env, DB); await sendText(env, from, 'حاليًا أفهم الرسائل النصية فقط ✍️'); return }
 

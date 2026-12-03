@@ -1,8 +1,9 @@
 // إشعارات واتساب (تُستدعى من notify.js في GitHub Actions)
-// - لو الرقم كلّم البوت خلال آخر 23 ساعة: نرسل النص كامل مباشرة
-// - غير كذا: ميتا تمنع الرسائل الحرة، فنرسل قالب "ملخصك جاهز" بزر "اعرض الملخص"،
-//   ونخزن النص في DB.wa.pending، والبوت يرسله أول ما تضغط الزر.
-// Secrets: WA_TOKEN, WA_PHONE_ID, WA_TO (أرقام مفصولة بفواصل), WA_TEMPLATE (اسم القالب), WA_TEMPLATE_LANG (افتراضي ar)
+// - لو الرقم كلّم البوت خلال آخر 23 ساعة: نرسل النص كامل مباشرة (مجاني)
+// - غير كذا: ميتا تمنع الرسائل الحرة، فنخزن الملخص في DB.wa.pending،
+//   والبوت يرسله أول ما ترسل له أي رسالة (مثل "صباح الخير").
+//   (اختياري: لو ضبطت WA_TEMPLATE وعندك طريقة دفع في ميتا، يرسل قالب تنبيه بدل الانتظار)
+// Secrets: WA_TOKEN, WA_PHONE_ID, WA_TO (أرقام مفصولة بفواصل), WA_TEMPLATE (اختياري), WA_TEMPLATE_LANG (افتراضي ar)
 
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: d });
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) };
@@ -80,15 +81,17 @@ async function sendWhatsApp(DB, texts, dry) {
   let changed = false;
   for (const n of to) {
     const open = Date.now() - (DB.wa.seen[n] || 0) < WINDOW;
-    if (dry) { console.log('[dry wa]', n, open ? 'direct' : 'template', texts.length); continue }
+    if (dry) { console.log('[dry wa]', n, open ? 'direct' : 'pending', texts.length); continue }
     try {
       if (open) {
         for (const t of texts) for (const p of chunk(t, 3800)) await waPost({ to: n, type: 'text', text: { body: p } });
         console.log('wa direct', n);
       } else {
-        DB.wa.pending[n] = (DB.wa.pending[n] || []).concat(texts).slice(-6); changed = true;
-        await waPost({ to: n, type: 'template', template: { name: process.env.WA_TEMPLATE || 'marketing_digest', language: { code: process.env.WA_TEMPLATE_LANG || 'ar' } } });
-        console.log('wa template', n);
+        DB.wa.pending[n] = texts; changed = true; // الملخص الجديد يحل محل القديم
+        if (process.env.WA_TEMPLATE) {
+          await waPost({ to: n, type: 'template', template: { name: process.env.WA_TEMPLATE, language: { code: process.env.WA_TEMPLATE_LANG || 'ar' } } });
+          console.log('wa template', n);
+        } else console.log('wa pending (يوصل أول ما يرسل رسالة)', n);
       }
     } catch (e) { console.error('wa error', n, e.message) }
   }
