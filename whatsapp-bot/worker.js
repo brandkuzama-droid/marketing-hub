@@ -11,7 +11,7 @@
 //   WA_APP_SECRET    App Secret لتطبيق Meta (للتحقق أن الطلب جاي من Meta فعلًا)
 //   WA_ALLOWED       الأرقام المسموح لها تكلم البوت، مفصولة بفواصل، بصيغة 9665XXXXXXXX
 //   JSONBIN_KEY      مفتاح JSONBin (نفس مفتاح المنصة)
-//   ANTHROPIC_KEY    مفتاح Claude API
+//   ANTHROPIC_KEY    مفتاح Claude API (أو بدلًا منه OPENAI_KEY + اختياري OPENAI_MODEL)
 //   CLAUDE_MODEL     (اختياري) الافتراضي claude-haiku-5-5
 
 const BIN = '6ad77431ac6210605a426c45';
@@ -226,6 +226,24 @@ ${JSON.stringify(items)}
   // لازم تبدأ المحادثة بـ user وتتناوب
   while (messages.length && messages[0].role !== 'user') messages.shift();
   messages.push({ role: 'user', content: text });
+  // بديل: OpenAI لو ما فيه مفتاح Claude
+  if (!env.ANTHROPIC_KEY && env.OPENAI_KEY) {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + env.OPENAI_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: env.OPENAI_MODEL || 'gpt-4o-mini',
+        messages: [{ role: 'system', content: sys }, ...messages],
+        tools: [{ type: 'function', function: { name: TOOL.name, description: TOOL.description, parameters: TOOL.input_schema } }],
+        tool_choice: { type: 'function', function: { name: TOOL.name } },
+      }),
+    });
+    if (!r.ok) throw new Error('OpenAI HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const j = await r.json();
+    const call = j.choices && j.choices[0] && j.choices[0].message && (j.choices[0].message.tool_calls || [])[0];
+    if (!call) throw new Error('no tool call');
+    return JSON.parse(call.function.arguments);
+  }
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
