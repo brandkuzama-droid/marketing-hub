@@ -118,6 +118,15 @@ async function handleOne(m, from, env) {
     else await sendText(env, from, 'ما فيه ملخص معلّق الحين. أرسل "وش عندي اليوم" وأعطيك الوضع.');
     return;
   }
+  // أي رسالة تفتح نافذة الـ 24 ساعة: نرسل الملخص المعلّق أول (مجاني)
+  const pend = DB.wa.pending[from] || [];
+  if (pend.length) {
+    delete DB.wa.pending[from];
+    await saveDB(env, DB);
+    for (const t of pend) await sendText(env, from, t);
+    // تحية بس؟ يكفي الملخص
+    if (!text.trim() || /^\s*(صباح|مساء|السلام|سلام|هلا|اهلا|أهلا|مرحبا|هاي|hi|hello|ملخص|الملخص)[\s\S]{0,25}$/i.test(text)) return;
+  }
   if (!text.trim()) { await saveDB(env, DB); await sendText(env, from, 'حاليًا أفهم الرسائل النصية فقط ✍️'); return }
 
   const brands = (DB.brandList && DB.brandList.length) ? DB.brandList : DEFAULT_BRANDS;
