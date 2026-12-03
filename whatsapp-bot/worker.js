@@ -40,7 +40,24 @@ export default {
         const h = { Authorization: 'Bearer ' + env.WA_TOKEN };
         const sub = await fetch(`https://graph.facebook.com/v21.0/${env.WA_WABA_ID}/subscribed_apps`, { method: 'POST', headers: h });
         const ph = await fetch(`https://graph.facebook.com/v21.0/${env.WA_PHONE_ID}?fields=display_phone_number,verified_name,code_verification_status,platform_type,status`, { headers: h });
-        return new Response('subscribe: ' + sub.status + ' ' + (await sub.text()) + '\nphone: ' + ph.status + ' ' + (await ph.text()), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+        // فحص: وش الصلاحيات والحسابات اللي يشوفها المفتاح (بدون عرض المفتاح نفسه)
+        const g = async p => { const r = await fetch('https://graph.facebook.com/v21.0/' + p, { headers: h }); return r.status + ' ' + (await r.text()).slice(0, 1500) };
+        let scopes = '';
+        try {
+          const d = await fetch(`https://graph.facebook.com/v21.0/debug_token?input_token=${encodeURIComponent(env.WA_TOKEN)}`, { headers: h });
+          const j = await d.json(); const x = j.data || j;
+          scopes = JSON.stringify({ app_id: x.app_id, type: x.type, valid: x.is_valid, expires: x.expires_at, scopes: x.scopes, granular: (x.granular_scopes || []).map(s => ({ scope: s.scope, targets: s.target_ids })), error: j.error && j.error.message });
+        } catch (e) { scopes = 'debug_token failed: ' + e.message }
+        const out = [
+          'subscribe: ' + sub.status + ' ' + (await sub.text()),
+          'phone: ' + ph.status + ' ' + (await ph.text()),
+          'token: ' + scopes,
+          'me: ' + await g('me?fields=id,name'),
+          'waba: ' + await g(`${env.WA_WABA_ID}?fields=id,name,owner_business_info`),
+          'waba_apps: ' + await g(`${env.WA_WABA_ID}/subscribed_apps`),
+          'waba_phones: ' + await g(`${env.WA_WABA_ID}/phone_numbers?fields=id,display_phone_number`),
+        ];
+        return new Response(out.join('\n\n'), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
       }
       return new Response('ok');
     }
