@@ -151,7 +151,8 @@ const TT_RULES=[
  {brand:'karazah',kw:['للفئات','فئات كرزة','كرزة','الجاذرينج','الجاذرينغ','فطور','غداء','عشاء','سحور','مؤثرين','بلوجر','البلوجر','عيد','كرمبلد','رمضان','ramadan','brek','منشورات الحساب','مقاطع','erani menu','ramdan','video views','mofrznat']}
 ];
 let syncing=false,syncMsg='',syncMonthVal=new Date().toISOString().slice(0,7),syncRange='m:'+syncMonthVal;
-function syncable(){return brand==='karazah'||TT_RULES.some(r=>r.brand===brand)}
+function metaIds(bid){const b=BRANDS.find(x=>x.id===bid);return (b&&b.meta&&b.meta.length)?b.meta.map(String):(bid==='karazah'?['790461623765863']:[])}
+function syncable(){return metaIds(brand).length>0||TT_RULES.some(r=>r.brand===brand)}
 let viewMonth='';
 function byMonth(list){if(!viewMonth)return list;const [y,m]=viewMonth.split('-').map(Number),ms=viewMonth+'-01',me=viewMonth+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0');return list.filter(c=>{const st=c.start||c.date||'',en=c.end||c.date||'';return st&&st<=me&&en>=ms})}
 function syncBox(){const sy=syncable();return `<div class="card item" style="align-items:center"><div><div class="t">📅 ${sy?'الشهر + الربط التلقائي (Meta / تيك توك)':'الشهر'}</div><div class="m">${esc(syncMsg||(viewMonth?'عرض حملات '+viewMonth+' فقط':'عرض كل الأشهر'))}</div></div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><input type="month" id="syncMonth" value="${viewMonth||syncMonthVal}" style="width:auto"><button class="s" data-act="allMonths">كل الأشهر</button><button class="s" data-act="printPlan">🖨️ تقرير الشهر</button>${sy?`<button class="p" data-act="syncMonth" ${syncing?'disabled':''}>🔄 سحب الشهر</button><button class="s" data-act="winKey">المفتاح</button>`:''}</div></div>`}
@@ -194,8 +195,9 @@ async function syncMeta(auto,forced){
   const notes=[];let total=0;
   try{
     const B=bd(brand);
-    if(brand==='karazah'){try{
-      const {rows,isBasic}=await wfetch(k,'facebook',range,'campaign,spend,impressions,clicks,actions_purchase,actions_lead,action_values_purchase,date','campaign,spend,impressions,clicks,date');
+    if(metaIds(brand).length){try{
+      const {rows:allRows,isBasic}=await wfetch(k,'facebook',range,'account_id,campaign,spend,impressions,clicks,actions_purchase,actions_lead,action_values_purchase,date','account_id,campaign,spend,impressions,clicks,date');
+      const mids=metaIds(brand),rows=allRows.filter(x=>!x.account_id||mids.includes(String(x.account_id)));
       const agg={};rows.forEach(x=>{const n=x.campaign;if(!n)return;const a=agg[n]=agg[n]||{spend:0,impressions:0,clicks:0,results:0,revenue:0,last:'',first:''};a.spend+=num(x.spend);a.impressions+=num(x.impressions);a.clicks+=num(x.clicks);a.results+=num(x.actions_purchase)+num(x.actions_lead);a.revenue+=num(x.action_values_purchase);const d=x.date||'';if(d>a.last)a.last=d;if(d&&(!a.first||d<a.first))a.first=d});
       B.campaigns.forEach(c=>{if(c.budget)BUD[c.id]=c.budget});if(range.startsWith('m:'))B.campaigns=B.campaigns.filter(c=>!(c.auto&&String(c.id).startsWith('meta:')&&c.range===range));Object.keys(agg).forEach(name=>{const a=agg[name];upsert(B,{id:'meta:'+name+(range.startsWith('m:')?'|'+range.slice(7):''),name,platform:META_PLAT,date:a.last||new Date().toISOString().slice(0,10),start:a.first||a.last||'',end:a.last||'',spend:Math.round(a.spend*100)/100,impressions:a.impressions,clicks:a.clicks,results:a.results,revenue:Math.round(a.revenue*100)/100,link:'',auto:true,range},isBasic);total++});
       if(isBasic)notes.push('Meta بدون النتائج والإيراد');
@@ -428,8 +430,8 @@ function brandsModal(){
   openModal(`<h2>إدارة البراندات</h2>${BRANDS.map(b=>`<div class="card item"><div><div class="t">${esc(b.label)}</div><div class="m">${(b.subs||[]).length?'فروع: '+esc(b.subs.join('، ')):'بدون فروع'}</div></div><div><button class="s" data-act="editBrand" data-id="${b.id}">تعديل</button> <button class="s d" data-act="delBrand" data-id="${b.id}">حذف</button></div></div>`).join('')}<div style="display:flex;gap:8px"><button class="p" data-act="addBrand">+ براند جديد</button><button data-act="close">إغلاق</button></div>`)
 }
 function brandForm(b){b=b||{};
-  openModal(`<h2>${b.id?'تعديل':'إضافة'} براند</h2><form id="mf"><div class="field"><label>اسم البراند</label><input id="f_name" required value="${esc(b.label||'')}"></div><div class="field"><label>الفروع / المطاعم الفرعية (اختياري، كل واحد بسطر)</label><textarea id="f_subs" rows="5">${esc((b.subs||[]).join('\n'))}</textarea></div><div style="display:flex;gap:8px"><button class="p">حفظ</button><button type="button" data-act="brands">رجوع</button></div></form>`);
-  $('mf').onsubmit=async e=>{e.preventDefault();const o={id:b.id||uid(),label:$('f_name').value.trim(),subs:$('f_subs').value.split('\n').map(x=>x.trim()).filter(Boolean)};
+  openModal(`<h2>${b.id?'تعديل':'إضافة'} براند</h2><form id="mf"><div class="field"><label>اسم البراند</label><input id="f_name" required value="${esc(b.label||'')}"></div><div class="field"><label>حساب Meta Ads لهذا البراند (رقم الحساب من Windsor، كل رقم بسطر — اختياري)</label><textarea id="f_meta" rows="2" placeholder="مثال: 790461623765863">${esc((b.meta||(b.id==='karazah'?['790461623765863']:[])).join('\n'))}</textarea></div><div class="field"><label>الفروع / المطاعم الفرعية (اختياري، كل واحد بسطر)</label><textarea id="f_subs" rows="5">${esc((b.subs||[]).join('\n'))}</textarea></div><div style="display:flex;gap:8px"><button class="p">حفظ</button><button type="button" data-act="brands">رجوع</button></div></form>`);
+  $('mf').onsubmit=async e=>{e.preventDefault();const o={...b,id:b.id||uid(),label:$('f_name').value.trim(),meta:$('f_meta').value.split('\n').map(x=>x.replace(/\D/g,'')).filter(Boolean),subs:$('f_subs').value.split('\n').map(x=>x.trim()).filter(Boolean)};
     const list=BRANDS.slice(),i=list.findIndex(x=>x.id===o.id);i>-1?list[i]=o:list.push(o);DB.brandList=list;BRANDS=list;
     if(await save())brandsModal()}
 }

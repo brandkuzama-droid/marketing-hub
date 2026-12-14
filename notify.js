@@ -3,6 +3,7 @@ const BIN = '6ad77431ac6210605a426c45';
 const TZ = 'Asia/Riyadh';
 const ADMIN = { email: 'malik.khaleel@kuzama.co', name: 'مالك خليل', admin: true };
 const DEFAULT_BRANDS = [{ id: 'karazah', label: 'كرزة' }, { id: 'cloud', label: 'المطاعم السحابية' }, { id: 'shahan', label: 'شاهان' }];
+const metaMap = DB => { const m = {}; ((DB && DB.brandList) || []).forEach(b => (b.meta || []).forEach(id => { m[String(id)] = b.id })); if (!Object.values(m).includes('karazah')) m['790461623765863'] = 'karazah'; return m };
 const ymd = d => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -18,8 +19,8 @@ const TT_RULES = [
 const ttMatch = name => { const n = String(name || '').toLowerCase(); return TT_RULES.find(r => r.kw.some(w => n.includes(w.toLowerCase()))) || null };
 const fmt = (n, d = 0) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: d });
 
-async function windsor(conn, from, to) {
-  const u = 'https://connectors.windsor.ai/' + conn + '?api_key=' + encodeURIComponent(process.env.WINDSOR_KEY) + '&date_from=' + from + '&date_to=' + to + '&fields=campaign,spend,impressions,clicks,date';
+async function windsor(conn, from, to, extra) {
+  const u = 'https://connectors.windsor.ai/' + conn + '?api_key=' + encodeURIComponent(process.env.WINDSOR_KEY) + '&date_from=' + from + '&date_to=' + to + '&fields=' + (extra ? extra + ',' : '') + 'campaign,spend,impressions,clicks,date';
   const r = await fetch(u, { signal: AbortSignal.timeout(600000) });
   if (!r.ok) throw new Error(conn + ' HTTP ' + r.status);
   const j = await r.json();
@@ -27,7 +28,8 @@ async function windsor(conn, from, to) {
 }
 
 // يرجع { brandId: { ydate, y:{spend,imp,clk,camps:[{name,spend,imp,clk}]}, m:{spend,imp,clk} } }
-async function adStats(today) {
+async function adStats(today, DB) {
+  const MM = metaMap(DB);
   const y = addDays(today, -1), mStart = today.slice(0, 8) + '01';
   const from = y < mStart ? addDays(mStart, -1) : mStart; // لو اليوم أول الشهر نجيب الشهر السابق لأمس فقط
   const res = {}; const notes = [];
@@ -37,7 +39,7 @@ async function adStats(today) {
     if (d >= mStart && d <= y) { b.m.spend += sp; b.m.imp += im; b.m.clk += ck }
     if (d === y) { b.y.spend += sp; b.y.imp += im; b.y.clk += ck; const c = b.y.camps[name] = b.y.camps[name] || { spend: 0, imp: 0, clk: 0 }; c.spend += sp; c.imp += im; c.clk += ck }
   };
-  try { (await windsor('facebook', from, y)).forEach(r => r.campaign && add('karazah', r.campaign, r.date, r)) } catch (e) { notes.push('Meta: ' + e.message) }
+  try { (await windsor('facebook', from, y, 'account_id')).forEach(r => { const bid = r.account_id ? MM[String(r.account_id)] : 'karazah'; if (r.campaign && bid) add(bid, r.campaign, r.date, r) }) } catch (e) { notes.push('Meta: ' + e.message) }
   try { (await windsor('tiktok', from, y)).forEach(r => { const rule = r.campaign && ttMatch(r.campaign); if (rule) add(rule.brand, r.campaign.trim(), r.date, r) }) } catch (e) { notes.push('TikTok: ' + e.message) }
   return { res, notes };
 }
@@ -117,7 +119,8 @@ function monthReport(DB, ym) {
   return h ? `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:640px;margin:auto;color:#16262f"><h2 style="color:#023f5e;border-bottom:3px solid #023f5e;padding-bottom:8px">التقرير الشهري — ${ym}</h2>${h}<p style="margin-top:20px"><a href="https://brandkuzama-droid.github.io/marketing-hub/">فتح المنصة</a></p></div>` : null;
 }
 
-async function adRange(from, to) {
+async function adRange(from, to, DB) {
+  const MM = metaMap(DB);
   const res = {}, notes = [];
   const add = (bid, name, r) => {
     const b = res[bid] = res[bid] || { spend: 0, imp: 0, clk: 0, camps: {} };
@@ -125,7 +128,7 @@ async function adRange(from, to) {
     b.spend += sp; b.imp += im; b.clk += ck;
     const c = b.camps[name] = b.camps[name] || { spend: 0, imp: 0, clk: 0 }; c.spend += sp; c.imp += im; c.clk += ck;
   };
-  try { (await windsor('facebook', from, to)).forEach(r => r.campaign && add('karazah', r.campaign, r)) } catch (e) { notes.push('Meta: ' + e.message) }
+  try { (await windsor('facebook', from, to, 'account_id')).forEach(r => { const bid = r.account_id ? MM[String(r.account_id)] : 'karazah'; if (r.campaign && bid) add(bid, r.campaign, r) }) } catch (e) { notes.push('Meta: ' + e.message) }
   try { (await windsor('tiktok', from, to)).forEach(r => { const rule = r.campaign && ttMatch(r.campaign); if (rule) add(rule.brand, r.campaign.trim(), r) }) } catch (e) { notes.push('TikTok: ' + e.message) }
   return { res, notes };
 }
@@ -186,7 +189,7 @@ async function main() {
     console.log('weekly items added:', addedWk.join(' | '));
   }
   const col = collect(DB, today);
-  const stats = process.env.WINDSOR_KEY ? await adStats(today) : null;
+  const stats = process.env.WINDSOR_KEY ? await adStats(today, DB) : null;
   const users = [ADMIN, ...(DB.users || []).filter(u => u.email)];
   const dry = process.env.DRY === '1';
   let tr = null;
@@ -205,7 +208,7 @@ async function main() {
   // التقرير الأسبوعي (الأحد) للإيميلات المحددة في المنصة
   const recips = (DB.reportEmails || []).filter(x => x && x.email);
   if ((new Date(today + 'T12:00:00Z').getUTCDay() === 0 || process.env.WEEKLY === '1') && recips.length) {
-    const ads = process.env.WINDSOR_KEY ? await adRange(addDays(today, -7), addDays(today, -1)) : null;
+    const ads = process.env.WINDSOR_KEY ? await adRange(addDays(today, -7), addDays(today, -1), DB) : null;
     for (const x of recips) {
       const html = weeklyReport(DB, today, ads, x.brands);
       if (dry) { console.log('[dry weekly]', x.email); continue; }
